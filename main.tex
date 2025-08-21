@@ -1,0 +1,206 @@
+\documentclass[a4paper,10pt,twoside,]{LTJournalArticle}
+\runninghead{Threat Analysis Report: TransferLoader}
+\setcounter{page}{1}
+\usepackage{blindtext}
+\usepackage{graphicx}
+\usepackage[parfill]{parskip}
+\usepackage{array}
+\addbibresource{TransferLoader.bib}
+\title{Threat Analysis Report: TransferLoader Malware and Associated Operations}
+\author{FakeApate}
+\date{July 2025}
+\begin{document}
+\maketitle
+\begin{abstract}
+\par
+This threat analysis report provides a comprehensive examination of TransferLoader, a sophisticated, multi-component malware loader first observed in February 2025 and linked to the Russia-aligned threat actor TA829 (also known as UNK\_GreenSec). TransferLoader functions as an initial access facilitator, primarily delivered through targeted phishing campaigns that leverage URL redirection services to evade detection before deploying secondary payloads. The report details the malware's modular architecture, consisting of a downloader, a backdoor, and a backdoor loader, which collectively enable stealth, persistence through COM hijacking, and resilient command and control (C2) communications. A key finding is the malware's advanced evasion capabilities, including extensive code obfuscation, runtime string decryption, dynamic API resolution, and anti-debugging checks. Notably, TransferLoader utilizes both conventional HTTPS and the decentralized InterPlanetary File System (IPFS) for its C2 infrastructure, significantly complicating takedown efforts. The primary objective of TransferLoader campaigns is the deployment of additional malware, most notably Morpheus ransomware, indicating clear financial motivations. However, the association with TA829, a group known for both espionage and financially driven attacks, suggests a broader, hybrid threat model. This analysis underscores the significant challenge TransferLoader poses to security defenses due to its technical sophistication and the operational versatility of its operators.
+\end{abstract}
+\section{Introduction to TransferLoader Malware}
+\subsection{Overview and Recent Activity}
+TransferLoader is a recently discovered and advanced malware loader, first observed in active campaigns in February 2025.\cite{broadcom_transferloader_nodate} Its identification and initial technical analysis were conducted by Zscaler ThreatLabz.\cite{threatlabz_technical_nodate}
+The malware's fundamental role within the attack chain is to serve as an initial stage, facilitating the subsequent deployment of additional malicious modules and components.\cite{threatlabz_technical_nodate}
+
+An important characteristic of TransferLoader is its direct association with the delivery of Morpheus ransomware.\cite{broadcom_transferloader_nodate} This connection highlights the real-world impact and targeted nature of TransferLoader campaigns, notably including a documented attack against an American law firm.\cite{broadcom_transferloader_nodate}
+
+\subsection{Core Components: Downloader, Backdoor, and Backdoor Loader}
+TransferLoader is structurally composed of three distinct, yet interconnected, components: a downloader, a backdoor, and a specialized backdoor loader.\cite{broadcom_transferloader_nodate} Each component plays a specific role in the malware's lifecycle, contributing to its overall effectiveness and resilience.
+
+\begin{tabular}{|>{\raggedright\arraybackslash}p{0.2\linewidth}|>{\raggedright\arraybackslash}p{0.2\linewidth}|>{\raggedright\arraybackslash}p{0.5\linewidth}|}
+\hline
+\textbf{Component Name} & \textbf{Primary Function} & \textbf{Key Capabilities/Characteristics} \\
+\hline
+Downloader & Retrieves and executes additional payloads from a C2 server. & Initiates HTTPS GET requests with custom headers;
+
+decrypts payloads via bitwise-XOR;
+
+opens decoy PDF files to mask activity;
+
+attempts to restart Windows Explorer on payload execution failure.\\
+\hline
+Backdoor Loader & Executes the backdoor module and manages its configuration. & Achieves persistence via COM hijacking and registry modifications;
+
+resides in explorer.exe or wordpad.exe memory space;
+
+uses encrypted named pipes for backdoor communication;
+
+can update backdoor configuration and deploy executables from registry keys;
+
+hooks ShowWindow and deletes specific CLSID registry keys when in wordpad.exe.\\
+\hline
+Backdoor & Provides threat actors with extensive control over compromised systems. & Executes remote shell commands;
+
+reads and writes files;
+
+updates its own configuration;
+
+collects detailed host information (username, hostname, Windows version, access rights);
+
+leverages IPFS for resilient C2 communications; supports HTTPS and raw TCP communications with custom stream ciphers and checksums;
+
+can initiate self-removal.\\
+\hline
+
+\end{tabular}
+\newline
+\par
+The multi-component architecture of TransferLoader is a deliberate design choice that improves the malware's overall resilience, stealth, and operational flexibility.\cite{broadcom_transferloader_nodate}
+
+By compartmentalizing functionalities, the malware becomes inherently more difficult for security solutions to detect and fully neutralize. For instance, if the downloader is identified, the backdoor and its loader might still maintain a foothold, or facilitate re-infection, ensuring continued access for the adversary. This modularity also allows for interchangeable components, enabling threat actors to update, swap, or combine different malware parts without rebuilding the entire attack chain, thereby making their operations highly agile and adaptable to defensive measures.
+
+The backdoor loader's specific targeting of common, often whitelisted, Windows processes like \verb|explorer.exe| and \verb|msedge.exe| for its residence is a clear strategy to blend into legitimate system activity, making behavioral detection challenging. Furthermore, the granular action of deleting a specific CLSID registry key
+\[\verb|SOFTWARE\Classes\CLSID\{F5078F32-C551-11D3-89B9-0000F81FE221}|\]
+when operating within \verb|wordpad.exe| demonstrates the threat actors' deep understanding of Windows internals.\cite{threatlabz_technical_nodate}
+
+\section{Technical Analysis and Evasion Techniques}
+\subsection{Advanced Obfuscation and Anti-Analysis Methods}
+
+TransferLoader is engineered with a suite of advanced evasion techniques designed to actively avoid detection and complicate reverse engineering efforts.\cite{broadcom_transferloader_nodate}
+
+The sheer volume, diversity, and complexity of these techniques point to a highly skilled and well-resourced development team behind the malware. This multi-layered approach is crafted to defeat a wide spectrum of security tools and analysis methods, from static code analysis to dynamic execution environments and even some behavioral detection.
+
+One prominent technique is \textbf{anti-debugging}, where the malware explicitly checks the \verb|BeingDebugged| field within the Process Environment Block (PEB).\cite{broadcom_transferloader_nodate} If a debugger is detected, TransferLoader may alter its behavior or cease execution entirely to prevent analysis and reveal its true functionality.
+
+\textbf{Runtime string decryption} is another prevalent method observed across all TransferLoader components.\cite{broadcom_transferloader_nodate} Strings are not stored in plain text but are decrypted at runtime using a bitwise-XOR operation, with each string uniquely paired with an 8-byte key.\cite{threatlabz_technical_nodate} This makes static analysis of the malware's capabilities, such as identifying C2 domains or file paths, more challenging.
+
+Additionally, \textbf{dynamic API resolution} is employed, where Windows API functions are resolved at runtime using a hashing algorithm rather than relying on traditional import tables.\cite{threatlabz_technical_nodate} This technique bypasses static analysis tools that typically inspect import tables to infer malware functionality.
+
+The malware also utilizes \textbf{control flow obfuscation}, manipulating block addresses for execution jumps to create complex and non-linear code paths that are difficult to follow during analysis. Furthermore, the obfuscation process involves the exploitation of \textbf{SIMD registers}, where all registers (including RFLAGS and SIMD registers) are saved, stack space is allocated, and local function variables and parameters are stored in SIMD registers before obfuscated instructions are executed.\cite{threatlabz_technical_nodate} The obfuscator then resets the register state, adding another layer of complexity for analysts.
+
+Simple anti-sandbox or anti-analyst checks are also present, as certain variants of the loader verify if their filename includes a specified hardcoded substring (e.g., "ess\_") and may require two or more command-line parameters to proceed with execution.\cite{threatlabz_technical_nodate}
+
+Finally, the developers have subtly modified the standard \textbf{AES algorithm} by using only the first element of the round constant array (r\_con) during key expansion.\cite{threatlabz_technical_nodate} This minor but deliberate alteration makes the automation of the decryption process more tedious for security researchers and tools, highlighting the attention to detail in its design.
+
+The extensive and varied nature of these evasion techniques significantly increases the complexity, cost, and time required for defenders to understand, reverse engineer, and effectively counter the malware. This implies that organizations cannot rely on a single defensive mechanism but require integrated, advanced security solutions capable of detecting complex obfuscation, runtime behaviors, and subtle algorithmic modifications.
+
+\begin{tabular}{|>{\raggedright\arraybackslash}p{0.2\linewidth}|>{\raggedright\arraybackslash}p{0.3\linewidth}|>{\raggedright\arraybackslash}p{0.4\linewidth}|}
+\hline
+\textbf{Evasion Technique} & \textbf{Description} & \textbf{Impact on Detection/Analysis} \\
+\hline
+Anti-debugging & Checks \verb|BeingDebugged| flag in PEB; alters behavior or ceases execution if debugger is present. & Hinders dynamic analysis and reverse engineering, making it difficult to observe full malicious functionality.\\
+\hline
+Runtime String Decryption & Decrypts strings at runtime using bitwise-XOR with unique 8-byte keys. & Obscures static analysis of hardcoded strings (e.g., C2 domains, file paths), complicating initial threat intelligence gathering.\\
+\hline
+Junk Code Insertion & Inserts irrelevant code blocks and obfuscated instructions within functions. & Increases code complexity, making it tedious and time-consuming for reverse engineers to follow legitimate logic. \\
+\hline
+Dynamic API Resolution & Resolves Windows APIs using hashing algorithms at runtime, bypassing import tables. & Evades static analysis tools that rely on import tables to identify intended API calls and malware capabilities. \\
+\hline
+Control Flow Obfuscation & Manipulates execution jump addresses, creating complex and non-linear code paths. & Disrupts automated and manual analysis of program flow, making it harder to understand execution logic.\\
+\hline
+SIMD Register Exploitation & Stores local variables/parameters in SIMD registers and resets register state during obfuscation. & Adds another layer of complexity to dynamic analysis, requiring specialized tools and expertise to trace data flow. \\
+\hline
+Filename/Command-Line Checks & Verifies specific filename substrings or requires multiple command-line parameters. & Acts as a simple anti-sandbox/anti-analyst measure, preventing execution in non-target or automated environments. \\
+\hline
+Modified AES Algorithm & Uses only the first element of the round constant array (r\_con) during AES key expansion. & Makes automated decryption of payloads more tedious and time-consuming for security researchers and tools.\\
+\hline
+
+\end{tabular}
+\newline
+\par
+
+\subsection{Payload Decryption Process}
+TransferLoader employs a multi-step decryption process for its embedded payloads, which largely contributes to its evasion capabilities.\cite{threatlabz_technical_nodate} This process is designed to complicate automated analysis and make it difficult for security tools to extract the final malicious code.
+
+The process begins with \textbf{data retrieval}, where TransferLoader extracts the encrypted payload data from a specific Portable Executable (PE) section. The name of this section is variable, observed as \verb|.dbg| or \verb|.secenc| in different samples, adding a layer of unpredictability.\cite{threatlabz_technical_nodate}
+
+Following retrieval, the malware proceeds to \textbf{decrypt two crucial strings}: a 16-byte AES key and a custom Base32 charset.\cite{threatlabz_technical_nodate} These elements are fundamental for the subsequent decryption stages. An \textbf{initial byte manipulation} then occurs, where a 1-byte key, derived from the custom Base32 charset, is added to each encrypted byte of the target section.\cite{threatlabz_technical_nodate}
+The output of this operation is a Base32 string, which is then subjected to \textbf{Base32 decoding} using the custom Base32 charset that was previously decrypted.\cite{threatlabz_technical_nodate} As a penultimate step, a
+\textbf{bitwise-XOR operation} is performed with the 16-byte AES key and the decoded data.\cite{threatlabz_technical_nodate} 
+
+Finally, the result undergoes \textbf{AES-CBC decryption}, utilizing the AES key derived earlier.\cite{threatlabz_technical_nodate} This intricate, multi-layered decryption process is a testament to the malware developers' efforts to maintain stealth and hinder forensic analysis.
+
+\subsection{Command and Control (C2) Mechanisms}
+TransferLoader's command and control (C2) infrastructure is designed for both efficiency and resilience, utilizing multiple communication channels and advanced techniques to maintain persistent access to compromised systems.
+
+The \textbf{primary C2 channel} for the downloader component relies on standard HTTPS GET requests to retrieve subsequent payloads from C2 servers.\cite{threatlabz_technical_nodate} This method leverages a common, encrypted protocol to blend in with legitimate web traffic, making it harder to distinguish malicious communications.
+
+A critical feature for the malware's resilience is the backdoor module's leveraging of the decentralized \textbf{InterPlanetary File System (IPFS)} as a fallback channel for C2 communications.\cite{broadcom_transferloader_nodate} The adoption of IPFS for C2 signifies a strategic and forward-thinking shift by threat actors to leverage decentralized networks. This choice offers substantial advantages over traditional centralized C2 servers: it makes the C2 infrastructure significantly harder to identify, block, and take down due to its inherently distributed nature. By eliminating a single point of failure, the threat actors ensure the longevity and adaptability of their C2 channel, making it more resilient to defensive actions. This poses a significant challenge for network defenders, as traditional IP/domain blacklisting becomes less effective, necessitating more advanced behavioral and content-based detection methods for network traffic.
+
+Beyond HTTPS, the backdoor supports both standard HTTPS and raw TCP communications, providing flexibility and redundancy in its C2 channels. For internal operational integrity, the loader module utilizes \textbf{encrypted named pipes} for secure communication with the backdoor component.\cite{broadcom_transferloader_nodate} Furthermore, network packets exchanged via the backdoor are encrypted with \textbf{custom stream ciphers}, and their integrity is validated through checksums. These measures add layers of stealth, making traffic analysis and the identification of malicious data exfiltration more difficult for network security tools.
+
+\section{Threat Actor Profile: UNK\_GreenSec and TA829}
+\subsection{Attribution and Aliases}
+Activity associated with the delivery of TransferLoader is primarily attributed by Proofpoint to a group designated as \textbf{UNK\_GreenSec}. This group exhibits significant tactical similarities and shares infrastructure with the more widely recognized threat actor group,\textbf{TA829}.
+TA829 is a prolific and adaptable group known by a multitude of aliases, reflecting its widespread and evolving operations. These aliases include CIGAR, Nebulous Mantis, Storm-0978, Tropical Scorpius, UAC-0180, UAT-5647, UNC2596, and Void Rabisu.
+
+TA829 is characterized as an "unusual hacking group" due to its demonstrated capability to conduct both espionage and financially motivated attacks. This dual motivation suggests a versatile and opportunistic nature, allowing the group to adapt its objectives based on target profiles. The group is identified as Russia-aligned and has a history of exploiting zero-day vulnerabilities in prominent software, such as Mozilla Firefox and Microsoft Windows, to deploy its malware, including RomCom RAT.\cite{enigmasoftware_transferloader_2023}
+\subsection{Shared Tactics, Infrastructure, and Relationship}
+The strong overlap in tradecraft and infrastructure between UNK\_GreenSec and TA829 is a notable aspect of their operations. Both groups rely on \textbf{REM Proxy services}, often hosted on compromised MikroTik routers, for their upstream infrastructure. This setup provides a form of "bulletproof hosting," making C2 and payload delivery resilient to takedowns and significantly harder to trace back to the operators. The exact method used to compromise these routers remains undisclosed.
+The consistent format of sender addresses in their phishing campaigns suggests that the threat actors likely employ an \textbf{email builder utility} to facilitate the mass creation and sending of phishing emails via these REM Proxy nodes. This indicates a focus on scalability and automation in their initial access efforts.
+
+At the redirection stage, the attack chains diverge based on the specific threat actor. For UNK\_GreenSec, the adversary infrastructure redirects targets to facilitate the download and execution of TransferLoader. In contrast, TA829's campaigns redirect to a different malware strain known as SlipScreen. Both groups have also been observed deploying PuTTY's PLINK utility to establish \textbf{SSH tunnels} and utilizing \textbf{IPFS services} to host malicious utilities in follow-on activities, further demonstrating shared operational methodologies.
+
+\subsection{Threat Actor Goals and Objectives}
+The core objective of TransferLoader itself is to operate stealthily and serve as a delivery mechanism for more dangerous secondary malware. This positions TransferLoader as a crucial initial foothold for subsequent malicious activities.
+TransferLoader has been observed delivering \textbf{Morpheus ransomware}, which is noted as a rebranded version of HellCat ransomware. This direct link points to a clear financial motivation for some campaigns.
+Given TA829's association with TransferLoader, their broader goals encompass a hybrid approach, engaging in both espionage and financially motivated attacks. This convergence of espionage and financial motives represents a critical and increasingly common trend in the modern cyber threat landscape, blurring the traditional lines between nation-state actors and sophisticated cybercriminals. This implies that organizations may be targeted not only for direct financial gain (e.g., ransomware payments) but also for intellectual property theft, sensitive client data (as evidenced by the attack on an American law firm \cite{broadcom_transferloader_nodate}), or as a strategic stepping stone for further, more complex attacks. This complexity necessitates that defenders prepare for a wider spectrum of post-compromise activities and potential impacts, moving beyond just data encryption or theft to include the possibility of long-term data exfiltration and espionage.
+\section{Infection Vectors and Initial Access}
+\subsection{Phishing Campaigns and Social Engineering Lures}
+Initial access for TransferLoader campaigns is primarily achieved through highly targeted phishing emails. These campaigns leverage sophisticated social engineering techniques to manipulate victims into interacting with malicious content.
+\subsection{Redirection Chains and Payload Delivery}
+Upon clicking the malicious link, a series of sophisticated redirections is initiated, primarily leveraging \textbf{Rebrandly} services. These redirection chains are designed to obscure the true origin of the malicious payload and to dynamically filter targets. These redirections ultimately lead the victim to convincing, spoofed Google Drive or Microsoft OneDrive pages, designed to appear as legitimate file-sharing platforms. This tactic capitalizes on user familiarity and trust in widely used cloud services. A critical aspect of this process is the inclusion of mechanisms to filter out sandbox environments or machines that are not deemed "of interest" to the attackers. This active evasion technique prevents automated analysis systems from receiving the final payload, ensuring that the malware is delivered only to viable, high-value targets.
+This multi-stage and highly adaptive initial access chain is meticulously designed to bypass multiple layers of traditional security, including email filters and automated sandbox analysis. The social engineering exploits human psychological vulnerabilities, while the technical redirection and filtering mechanisms actively work to evade detection by security tools and ensure that the payload is delivered only to viable, high-value targets. This underscores that organizations cannot solely rely on technical email security gateways but must also invest significantly in advanced user education and robust endpoint behavioral monitoring to detect and prevent initial compromise. The dynamic nature of the redirection also means that static URL blacklisting will have limited effectiveness and a short shelf life.
+\section{Tactics, Techniques, and Procedures (TTPs)}
+\subsection{MITRE ATT\&CK Mapping}
+\paragraph{Initial Access (TA0001):}
+\begin{itemize}
+    \item \textbf{Phishing: Spearphishing Link (T1566.002):} The primary method of initial compromise involves victims receiving targeted phishing emails containing malicious links. These lures are often crafted with social engineering themes, such as "job opportunity-themed messages" that claim to lead to PDF resumes. This technique relies on tricking users into clicking a link that leads to the download of the malware.
+    \item \textbf{User Execution (T1204.002):} The success of the initial access relies on the user executing the payload, which occurs when the victim clicks on the malicious link, leading to the download and execution of TransferLoader.\cite{redpiranha_threat_nodate}
+\end{itemize}
+\paragraph{Execution (TA0002):}
+\begin{itemize}
+    \item \textbf{Command and Scripting Interpreter (T1059):} The TransferLoader backdoor module provides threat actors with the capability to execute arbitrary commands on the compromised system, including remote shell commands.\cite{threatlabz_technical_nodate} This allows the adversary to directly interact with the compromised system's command-line interface.
+    \item \textbf{Native API (T1106):} The malware employs dynamic resolution of Windows APIs using hashing algorithms, rather than static imports, to execute its functions.\cite{threatlabz_technical_nodate} This technique makes it harder for security tools to identify the malware's intended API calls through static analysis.
+    \item \textbf{Scheduled Task/Job (T1053.005) (Inferred):} While not explicitly detailed for TransferLoader, the associated threat actor TA829 is known to utilize scheduled tasks for persistence.\cite{redpiranha_threat_nodate} Given the shared TTPs between TA829 and UNK\_GreenSec, this is a highly probable technique that could be leveraged by TransferLoader to ensure repeated execution.
+\end{itemize}
+\paragraph{Persistence (TA0003):}
+\begin{itemize}
+    \item \textbf{Boot or Logon Autostart Execution: COM Hijacking (T1543.001 / T1546.015):} A core persistence mechanism for TransferLoader's loader module is COM hijacking, achieved through specific registry modifications.\cite{broadcom_transferloader_nodate} The backdoor loader is designed to reside in the memory space of legitimate processes like explorer.exe or wordpad.exe \cite{threatlabz_technical_nodate}, which are common targets for process injection and persistence. COM hijacking exploits the Windows registry search order, where HKEY\_CURRENT\_USER (HKCU) is prioritized over HKEY\_LOCAL\_MACHINE (HKLM), allowing a malicious entry in HKCU to override a legitimate one. This technique provides a stealthy and reliable method for maintaining a foothold on the compromised system.
+    \item \textbf{Registry Run Keys / Startup Folder (T1547.001) (Inferred):} The outline indicates "registry modifications" for persistence.\cite{broadcom_transferloader_nodate} While COM hijacking is explicitly named, other common registry modifications for persistence include adding entries to Run keys or Startup folders, which would fall under this technique. The backdoor loader can also deploy executable files directly from registry keys.
+\end{itemize}
+\paragraph{Defense Evasion (TA0005):}
+\begin{itemize}
+    \item \textbf{Obfuscated Files or Information (T1027):} TransferLoader extensively uses obfuscation methods to make reverse engineering tedious.\cite{threatlabz_technical_nodate}
+    \item \textbf{Junk Code Insertion (T1027.001):} The malware inserts junk code blocks in certain functions to complicate analysis.\cite{broadcom_transferloader_nodate}
+    \item \textbf{Dynamic API Resolution (T1027.004):} Windows APIs are dynamically resolved using a hashing algorithm, rather than traditional import tables.\cite{threatlabz_technical_nodate}
+    \item \textbf{Runtime String Decryption (T1027.005 / T1140):} All components decrypt strings at runtime using bitwise-XOR operations with unique 8-byte keys.\cite{broadcom_transferloader_nodate} This technique hides critical strings from static analysis.
+\end{itemize}
+\begin{itemize}
+    \item \textbf{Debugger Evasion (T1622):} TransferLoader checks the BeingDebugged field in the Process Environment Block (PEB) to detect debugging sessions.\cite{broadcom_transferloader_nodate} This allows the malware to alter its behavior or terminate to avoid analysis.
+    \item \textbf{Process Injection (T1055):} The backdoor loader expects to reside in the memory space of explorer.exe or wordpad.exe.\cite{threatlabz_technical_nodate} This is a common technique to execute malicious code within a legitimate process, evading detection and maintaining persistence.
+    \item \textbf{Deceptive Decoy Files (T1036.005):} The downloader opens decoy PDF files to mask malicious activity, distracting users and security tools from the actual payload execution.\cite{broadcom_transferloader_nodate}
+\end{itemize}
+\paragraph{Discovery (TA0007):}
+\begin{itemize}
+ \item\textbf{System Information Discovery (T1082):} The backdoor module collects detailed host information, including username, hostname, NETBIOS name, Windows version, and current user access rights.\cite{threatlabz_technical_nodate} This information is crucial for adversaries to understand the compromised environment and plan further actions.
+\end{itemize}
+\paragraph{Command and Control (TA0011):}
+\begin{itemize}
+    \item \textbf{Standard Application Layer Protocol (T1071.001):} The downloader uses HTTPS GET requests for C2 communications.\cite{threatlabz_technical_nodate}
+    \item \textbf{Application Layer Protocol: Web Protocols (T1071.001):} The use of IPFS for C2 leverages web-based protocols for decentralized communication.\cite{broadcom_transferloader_nodate}
+    \item \textbf{Multi-Stage Channels (T1102):} The use of IPFS as a fallback channel for C2 demonstrates a multi-stage communication approach, enhancing resilience against takedown efforts.\cite{broadcom_transferloader_nodate}
+    \item \textbf{Data Encoding (T1132):} Network packets are encrypted with custom stream ciphers, and integrity is validated through checksums. This encoding helps to hide C2 traffic from easy detection.
+\end{itemize}
+\textbf{Impact (TA0040):}
+\textbf{Data Encrypted for Impact (T1486):} TransferLoader's primary delivered payload, Morpheus ransomware, encrypts victim files, leading to data unavailability and demanding ransom for decryption.\cite{broadcom_transferloader_nodate}
+\printbibliography
+\end{document}
